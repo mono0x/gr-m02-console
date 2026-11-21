@@ -15,11 +15,11 @@ jobs:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-      - uses: flatt-security/setup-takumi-guard-npm@14f07d0cbc739b42a1b7c70a04c2b84cd1318ddd # v1.4.0
+      - uses: $/.github/actions/setup-mise
+      - uses: flatt-security/setup-takumi-guard-npm@v1.4.0
         with:
           bot-id: BT01KVR5JDMX8XDPK0WMZT69JF1P # mono0x
       - run: |
@@ -45,11 +45,11 @@ jobs:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-      - uses: flatt-security/setup-takumi-guard-npm@14f07d0cbc739b42a1b7c70a04c2b84cd1318ddd # v1.4.0
+      - uses: $/.github/actions/setup-mise
+      - uses: flatt-security/setup-takumi-guard-npm@v1.4.0
         with:
           bot-id: BT01KVR5JDMX8XDPK0WMZT69JF1P # mono0x
       - run: |

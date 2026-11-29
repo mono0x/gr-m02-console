@@ -7,12 +7,19 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: test
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
-      id-token: write
+      id-token: write # setup-takumi-guard-npm authenticates with OIDC
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
@@ -36,13 +43,14 @@ jobs:
           pnpm run test:e2e
 
   deploy:
+    name: deploy
     needs:
       - test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     permissions:
-      id-token: write
+      id-token: write # setup-takumi-guard-npm authenticates with OIDC
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1

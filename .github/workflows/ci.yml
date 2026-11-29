@@ -49,6 +49,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+    environment: production
     permissions:
       id-token: write # setup-takumi-guard-npm authenticates with OIDC
       contents: read

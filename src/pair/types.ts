@@ -1,13 +1,11 @@
 import type { PairAckCode } from "@/nmea/types"
 
-export type PairCategory = "Restart" | "Position" | "NMEA" | "GNSS" | "DGPS" | "Storage" | "Port" | "Custom"
+export type PairCategory = "Restart" | "Position" | "NMEA" | "GNSS" | "DGPS" | "Storage" | "Port"
 
 export type ArgKind =
   | { type: "int"; min?: number; max?: number; step?: number; unit?: string; default?: number }
   | { type: "float"; min?: number; max?: number; step?: number; unit?: string; default?: number }
   | { type: "enum"; options: { value: string; label: string }[]; default?: string }
-  | { type: "flags"; bits: { value: string; label: string }[] }
-  | { type: "string"; pattern?: RegExp; placeholder?: string }
 
 export interface PairCommandSpec {
   cid: string

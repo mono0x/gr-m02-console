@@ -1,3 +1,4 @@
+import { SUPPORTED_BAUD_RATES } from "@/serial/types"
 import type { PairCommandSpec } from "./types"
 
 export const NMEA_TYPE_LABEL: Record<string, string> = {
@@ -85,7 +86,8 @@ export const PAIR_COMMANDS: PairCommandSpec[] = [
     cid: "050",
     name: "Set Fix Rate",
     category: "Position",
-    description: "FIX 更新周期 (ms) を設定 (100–10000)",
+    description:
+      "測位の更新周期を 100～10000 ms で指定します。1000 ms を超える場合は 1000 ms 単位で指定してください。",
     args: [{ name: "time_ms", kind: { type: "int", min: 100, max: 10000, default: 1000, unit: "ms" } }],
     resultKind: "ack-only",
   },
@@ -252,11 +254,7 @@ export const PAIR_COMMANDS: PairCommandSpec[] = [
         name: "datum",
         kind: {
           type: "enum",
-          options: [
-            { value: "0", label: "WGS84 (0)" },
-            { value: "1", label: "TOKYO-M (1)" },
-            { value: "2", label: "TOKYO-A (2)" },
-          ],
+          options: DATUM_OPTIONS,
           default: "0",
         },
       },
@@ -301,12 +299,7 @@ export const PAIR_COMMANDS: PairCommandSpec[] = [
         name: "mode",
         kind: {
           type: "enum",
-          options: [
-            { value: "0", label: "なし (0)" },
-            { value: "1", label: "RTCM (1)" },
-            { value: "2", label: "SBAS (2)" },
-            { value: "3", label: "SLAS (3)" },
-          ],
+          options: DGPS_MODE_OPTIONS,
           default: "0",
         },
       },
@@ -395,17 +388,7 @@ export const PAIR_COMMANDS: PairCommandSpec[] = [
         name: "baud_rate",
         kind: {
           type: "enum",
-          options: [
-            { value: "4800", label: "4800" },
-            { value: "9600", label: "9600" },
-            { value: "19200", label: "19200" },
-            { value: "38400", label: "38400" },
-            { value: "57600", label: "57600" },
-            { value: "115200", label: "115200" },
-            { value: "230400", label: "230400" },
-            { value: "460800", label: "460800" },
-            { value: "921600", label: "921600" },
-          ],
+          options: SUPPORTED_BAUD_RATES.map((rate) => ({ value: String(rate), label: String(rate) })),
           default: "115200",
         },
       },
@@ -414,7 +397,7 @@ export const PAIR_COMMANDS: PairCommandSpec[] = [
     destructive: true,
     successWarning: {
       title: "ボーレートを変更しました",
-      description: "デバイスは新ボーレートで応答するため、上部から手動で再接続してください。",
+      description: "デバイスの再起動後、画面上部で新しいボーレートを選び、手動で再接続してください。",
     },
   },
   {

@@ -9,9 +9,10 @@ export interface CommandArgsFormProps {
   values: string[]
   onChange: (values: string[]) => void
   disabled?: boolean
+  fixedArgs?: number
 }
 
-export function CommandArgsForm({ spec, values, onChange, disabled }: CommandArgsFormProps) {
+export function CommandArgsForm({ spec, values, onChange, disabled, fixedArgs = 0 }: CommandArgsFormProps) {
   if (spec.args.length === 0) {
     return <p className="text-sm text-muted-foreground">引数なし</p>
   }
@@ -34,7 +35,7 @@ export function CommandArgsForm({ spec, values, onChange, disabled }: CommandArg
               kind: arg.kind,
               value,
               onChange: (v) => setValue(idx, v),
-              disabled: disabled ?? false,
+              disabled: !!disabled || idx < fixedArgs,
             })}
           </Field>
         )
@@ -87,26 +88,15 @@ function renderField({ id, kind, value, onChange, disabled }: RenderFieldArgs) {
       </Select>
     )
   }
-  if (kind.type === "int" || kind.type === "float") {
-    return (
-      <Input
-        id={id}
-        type="number"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        min={kind.min}
-        max={kind.max}
-        step={kind.step ?? (kind.type === "int" ? 1 : 0.1)}
-        disabled={disabled}
-      />
-    )
-  }
   return (
     <Input
       id={id}
+      type="number"
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      placeholder={kind.type === "string" ? kind.placeholder : undefined}
+      min={kind.min}
+      max={kind.max}
+      step={kind.step ?? (kind.type === "int" ? 1 : 0.1)}
       disabled={disabled}
     />
   )
@@ -116,7 +106,24 @@ export function defaultArgValues(spec: PairCommandSpec): string[] {
   return spec.args.map((arg) => {
     const k = arg.kind
     if (k.type === "enum") return k.default ?? k.options[0]?.value ?? ""
-    if (k.type === "int" || k.type === "float") return k.default !== undefined ? String(k.default) : ""
-    return ""
+    return k.default !== undefined ? String(k.default) : ""
   })
+}
+
+export function validArgs(spec: PairCommandSpec, values: string[]): boolean {
+  return (
+    values.length === spec.args.length &&
+    spec.args.every(({ kind }, index) => {
+      const value = values[index]
+      if (kind.type === "enum") return kind.options.some((option) => option.value === value)
+      if (!/^-?\d+(?:\.\d+)?$/.test(value)) return false
+      const number = Number(value)
+      if (spec.cid === "050" && number > 1000 && number % 1000 !== 0) return false
+      if (kind.type === "int" && !/^-?\d+$/.test(value)) return false
+      if (kind.min !== undefined && number < kind.min) return false
+      if (kind.max !== undefined && number > kind.max) return false
+      const steps = (number - (kind.min ?? 0)) / (kind.step ?? (kind.type === "int" ? 1 : 0.1))
+      return Math.abs(steps - Math.round(steps)) < 1e-9
+    })
+  )
 }

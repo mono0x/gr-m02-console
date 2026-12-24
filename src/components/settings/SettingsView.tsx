@@ -5,75 +5,79 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { buildPairSentence } from "@/pair/encode"
-import { DATUM_OPTIONS, DGPS_MODE_OPTIONS, NMEA_TYPE_LABEL, PAIR_CATALOG, PAIR_COMMANDS } from "@/pair/catalog"
+import { DATUM_OPTIONS, DGPS_MODE_OPTIONS, NMEA_TYPE_LABEL, PAIR_CATALOG } from "@/pair/catalog"
 import { sendPairCommand } from "@/pair/runtime"
-import { formatPairError, type PairCommandSpec } from "@/pair/types"
+import { formatPairError, PairError, type PairCommandSpec } from "@/pair/types"
 import { useConnectionStore } from "@/store/connection-store"
 import { useSettingsStore } from "@/store/settings-store"
-import { CommandArgsForm, defaultArgValues } from "../console/CommandArgsForm"
+import { CommandArgsForm, validArgs } from "../console/CommandArgsForm"
 
-const REFRESH_TARGETS = PAIR_COMMANDS.filter((c) => c.resultKind === "ack-and-followup")
-  .filter((c) => c.cid !== "865") // 865 needs port_index argument; refresh handles UART0 explicitly
-  .filter((c) => c.args.length === 0)
-  .map((c) => c.cid)
-
-const BAUD_RATE_GET_ARGS = ["0", "0"] // UART0
 const NMEA_TYPES = Object.keys(NMEA_TYPE_LABEL)
 
 interface EditTarget {
-  setSpec: PairCommandSpec // the setter command (e.g. 062)
-  refreshSpec?: PairCommandSpec | undefined // the corresponding getter (e.g. 063)
-  initialArgs?: string[]
+  setSpec: PairCommandSpec
+  row: RowDef
 }
 
 export function SettingsView() {
   const isConnected = useConnectionStore((s) => s.state === "connected")
+  return <Settings key={String(isConnected)} isConnected={isConnected} />
+}
+
+function Settings({ isConnected }: { isConnected: boolean }) {
   const values = useSettingsStore((s) => s.values)
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null)
   const [editValues, setEditValues] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
 
-  async function refreshAll() {
-    if (!isConnected) return
-    for (const cid of REFRESH_TARGETS) {
-      await fetchValue(cid)
+  const busy = useSettingsStore((s) => s.busy)
+  const setBusy = useSettingsStore((s) => s.setBusy)
+
+  async function runBatch(action: () => Promise<void>) {
+    if (!isConnected || useSettingsStore.getState().busy) return
+    setBusy(true)
+    try {
+      await action()
+    } finally {
+      setBusy(false)
     }
-    await fetchValue("063", ["-1"])
-    for (const t of NMEA_TYPES) {
-      await fetchValue("063", [t])
-    }
-    await fetchValue("865", BAUD_RATE_GET_ARGS)
   }
 
-  async function fetchValue(cid: string, args: string[] = []) {
+  async function refreshAll() {
+    for (const row of SETTINGS_ROWS) {
+      if (!(await fetchValue(row))) break
+    }
+  }
+
+  async function fetchValue({ getCid: cid, getArgs: args, setCid }: RowDef) {
+    if (useConnectionStore.getState().state !== "connected") return false
     const spec = PAIR_CATALOG[cid]
-    if (!spec) return
     const key = settingKey(cid, args)
-    useSettingsStore.getState().setLoading(key, true)
+    const store = useSettingsStore.getState()
+    store.setLoading(key, true)
     try {
       const response = await sendPairCommand({ cid, args })
       const fields = response.followUp?.fields ?? []
       const parsed = spec.parseFollowUp ? spec.parseFollowUp(fields) : { fields }
-      useSettingsStore.getState().setValue(key, fields, parsed)
+      store.setValue(key, setCid, fields, parsed)
     } catch (err) {
-      useSettingsStore.getState().setError(key, formatPairError(err))
+      if (err instanceof PairError && err.kind === "cancelled") return false
+      store.setError(key, formatPairError(err))
+      if (err instanceof PairError && (err.kind === "not-connected" || err.kind === "timeout")) return false
     }
+    return true
   }
 
-  function openEditFor(getCid: string, setCid: string, currentArgs: string[] = []) {
-    const setSpec = PAIR_CATALOG[setCid]
-    const refreshSpec = PAIR_CATALOG[getCid]
-    if (!setSpec) return
-    setEditTarget({
-      setSpec,
-      ...(refreshSpec ? { refreshSpec } : {}),
-      ...(currentArgs.length > 0 ? { initialArgs: currentArgs } : {}),
-    })
-    setEditValues(currentArgs.length > 0 ? currentArgs : defaultArgValues(setSpec))
+  function openEditFor(row: RowDef, fields: string[] | null) {
+    if (!fields) return
+    const setSpec = PAIR_CATALOG[row.setCid]
+    setEditTarget({ setSpec, row })
+    const args = row.toEditArgs ? row.toEditArgs(fields) : fields
+    setEditValues(args.slice(0, setSpec.args.length))
   }
 
   async function submitEdit() {
-    if (!editTarget) return
+    if (!editTarget || !isConnected) return
     setSaving(true)
     try {
       await sendPairCommand({ cid: editTarget.setSpec.cid, args: editValues })
@@ -83,14 +87,20 @@ export function SettingsView() {
           description: editTarget.setSpec.successWarning.description,
         })
       }
-      if (editTarget.refreshSpec) {
-        await fetchValue(editTarget.refreshSpec.cid)
-      }
+      await fetchValue(editTarget.row)
       setEditTarget(null)
     } catch (err) {
       toast.error("設定に失敗しました", { description: formatPairError(err) })
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function restartGnss() {
+    try {
+      await sendPairCommand({ cid: "002" })
+    } catch (err) {
+      toast.error("GNSS 再開に失敗しました", { description: formatPairError(err) })
     }
   }
 
@@ -105,6 +115,7 @@ export function SettingsView() {
       await sendPairCommand({ cid: "003" })
     } catch (err) {
       toast.error("GNSS 停止に失敗しました", { description: formatPairError(err) })
+      if (err instanceof PairError && err.kind === "timeout") await restartGnss()
       return
     }
 
@@ -115,11 +126,7 @@ export function SettingsView() {
       saveError = err
     }
 
-    try {
-      await sendPairCommand({ cid: "002" })
-    } catch (err) {
-      toast.error("GNSS 再開に失敗しました", { description: formatPairError(err) })
-    }
+    await restartGnss()
 
     if (saveError !== undefined) {
       toast.error("NVRAM 保存に失敗しました", { description: formatPairError(saveError) })
@@ -131,10 +138,10 @@ export function SettingsView() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <Button onClick={() => void refreshAll()} disabled={!isConnected}>
+        <Button onClick={() => void runBatch(refreshAll)} disabled={!isConnected || busy}>
           すべて取得
         </Button>
-        <Button variant="secondary" onClick={() => void saveNvram()} disabled={!isConnected}>
+        <Button variant="secondary" onClick={() => void runBatch(saveNvram)} disabled={!isConnected || busy}>
           NVRAM へ保存 (PAIR513)
         </Button>
       </div>
@@ -153,19 +160,19 @@ export function SettingsView() {
                 label={row.label}
                 describe={row.describe}
                 value={value}
-                onRefresh={() => void fetchValue(row.getCid, row.getArgs)}
-                onEdit={() =>
-                  row.setCid &&
-                  openEditFor(row.getCid, row.setCid, row.toEditArgs ? row.toEditArgs(value?.fields ?? []) : [])
-                }
-                editable={isConnected && !!row.setCid}
+                onRefresh={() => void fetchValue(row)}
+                onEdit={() => openEditFor(row, value?.fields ?? null)}
+                disabled={!isConnected || busy || (value?.loading ?? false)}
               />
             )
           })}
         </CardContent>
       </Card>
 
-      <Dialog open={!!editTarget} onOpenChange={(open) => !open && setEditTarget(null)}>
+      <Dialog
+        open={isConnected && !!editTarget}
+        onOpenChange={(open) => !saving && !open && setEditTarget(null)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
@@ -179,6 +186,7 @@ export function SettingsView() {
                 spec={editTarget.setSpec}
                 values={editValues}
                 onChange={setEditValues}
+                fixedArgs={editTarget.row.getArgs.length}
                 disabled={saving}
               />
               <div className="grid gap-1.5">
@@ -193,7 +201,10 @@ export function SettingsView() {
             <Button variant="outline" onClick={() => setEditTarget(null)} disabled={saving}>
               キャンセル
             </Button>
-            <Button onClick={() => void submitEdit()} disabled={saving}>
+            <Button
+              onClick={() => void submitEdit()}
+              disabled={saving || !isConnected || !editTarget || !validArgs(editTarget.setSpec, editValues)}
+            >
               送信
             </Button>
           </DialogFooter>
@@ -212,7 +223,7 @@ interface RowDef {
   describe: (value: Record<string, unknown> | null) => string
   getCid: string
   getArgs: string[]
-  setCid?: string
+  setCid: string
   toEditArgs?: (fields: string[]) => string[]
 }
 
@@ -223,7 +234,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "050",
     describe: (v) => describeNumeric(v?.["rateMs"], (n) => `${n} ms`),
-    toEditArgs: (f) => [f[0] ?? ""],
   },
   {
     label: "SNR Threshold",
@@ -231,7 +241,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "058",
     describe: (v) => describeNumeric(v?.["minSnr"], (n) => `min ${n}`),
-    toEditArgs: (f) => [f[0] ?? ""],
   },
   {
     label: "DR Limit",
@@ -239,7 +248,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "060",
     describe: (v) => describeNumeric(v?.["drLimit"], (n) => String(n)),
-    toEditArgs: (f) => [f[0] ?? ""],
   },
   {
     label: "GNSS Search Mode",
@@ -247,7 +255,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "066",
     describe: (v) => describeFlags(v, ["GPS", "GLONASS", "Galileo", "BeiDou", "QZSS", "NavIC"]),
-    toEditArgs: (f) => [f[0] ?? "1", f[1] ?? "1", f[2] ?? "1", f[3] ?? "1", f[4] ?? "1", f[5] ?? "0"],
   },
   {
     label: "HDOP Threshold",
@@ -255,7 +262,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "068",
     describe: (v) => describeNumeric(v?.["hdop"], (n) => String(n)),
-    toEditArgs: (f) => [f[0] ?? ""],
   },
   {
     label: "Static Threshold",
@@ -263,7 +269,7 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "070",
     describe: (v) => describeNumeric(v?.["speedMs"], (n) => `${n} m/s`),
-    toEditArgs: (f) => [f[0] ?? ""],
+    toEditArgs: ([speed]) => [speed ? String(Math.round(Number(speed) * 10)) : ""],
   },
   {
     label: "Elevation Mask",
@@ -271,7 +277,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "072",
     describe: (v) => describeNumeric(v?.["degrees"], (n) => `${n}°`),
-    toEditArgs: (f) => [f[0] ?? ""],
   },
   {
     label: "Datum",
@@ -279,7 +284,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "076",
     describe: (v) => describeOption(DATUM_OPTIONS, v?.["datum"]),
-    toEditArgs: (f) => [f[0] ?? "0"],
   },
   {
     label: "Static Mode",
@@ -287,7 +291,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "092",
     describe: describeEnabled,
-    toEditArgs: (f) => [f[0] ?? "0"],
   },
   {
     label: "DGPS Source",
@@ -295,7 +298,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "400",
     describe: (v) => describeOption(DGPS_MODE_OPTIONS, v?.["mode"]),
-    toEditArgs: (f) => [f[0] ?? "0"],
   },
   {
     label: "SBAS",
@@ -303,7 +305,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "410",
     describe: describeEnabled,
-    toEditArgs: (f) => [f[0] ?? "0"],
   },
   {
     label: "QZSS SLAS",
@@ -311,13 +312,6 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [],
     setCid: "420",
     describe: describeEnabled,
-    toEditArgs: (f) => [f[0] ?? "0"],
-  },
-  {
-    label: "NMEA Output (-1=all)",
-    getCid: "063",
-    getArgs: ["-1"],
-    describe: (v) => (v?.["fields"] ? JSON.stringify(v["fields"]) : "—"),
   },
   ...NMEA_TYPES.map((t): RowDef => ({
     label: `NMEA Output Rate · ${NMEA_TYPE_LABEL[t] ?? t}`,
@@ -325,15 +319,14 @@ const SETTINGS_ROWS: RowDef[] = [
     getArgs: [t],
     setCid: "062",
     describe: (v) => describeNumeric(v?.["rate"], (n) => `${n} fix(es)`),
-    toEditArgs: (f) => [f[0] ?? t, f[1] ?? "1"],
   })),
   {
     label: "Baud Rate (UART0)",
     getCid: "865",
-    getArgs: BAUD_RATE_GET_ARGS,
+    getArgs: ["0", "0"],
     setCid: "864",
     describe: (v) => describeNumeric(v?.["baudRate"], (n) => `${n} bps`),
-    toEditArgs: (f) => ["0", "0", f[0] ?? "115200"],
+    toEditArgs: (f) => ["0", "0", ...f],
   },
 ]
 
@@ -363,10 +356,10 @@ interface SettingRowProps {
   value?: import("@/store/settings-store").SettingValueState
   onRefresh: () => void
   onEdit: () => void
-  editable: boolean
+  disabled: boolean
 }
 
-function SettingRow({ label, describe, value, onRefresh, onEdit, editable }: SettingRowProps) {
+function SettingRow({ label, describe, value, onRefresh, onEdit, disabled }: SettingRowProps) {
   const text = value ? describe(value.parsed) : "—"
   const fetchedAt = value?.fetchedAt ? new Date(value.fetchedAt).toLocaleTimeString() : "—"
   return (
@@ -379,14 +372,12 @@ function SettingRow({ label, describe, value, onRefresh, onEdit, editable }: Set
         {value?.loading && <Badge variant="outline">取得中…</Badge>}
         {value?.error && <Badge variant="destructive">{value.error}</Badge>}
         <span className="text-xs text-muted-foreground">{fetchedAt}</span>
-        <Button variant="outline" size="sm" onClick={onRefresh}>
+        <Button variant="outline" size="sm" onClick={onRefresh} disabled={disabled}>
           取得
         </Button>
-        {editable && (
-          <Button size="sm" onClick={onEdit}>
-            変更
-          </Button>
-        )}
+        <Button size="sm" onClick={onEdit} disabled={disabled || !value?.fields || !!value.error}>
+          変更
+        </Button>
       </div>
     </div>
   )

@@ -1,3 +1,4 @@
+import { attachChecksum } from "@/lib/checksum"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseSentence } from "@/nmea/parser"
 import type { ParsedPair, ParsedPairAck } from "@/nmea/types"
@@ -62,6 +63,15 @@ describe("PairQueue", () => {
     h.queue.ingestPair(pair("$PAIR051,3000*11"))
     const response = await promise
     expect(response.followUp?.fields).toEqual(["3000"])
+  })
+
+  it("ignores delayed NMEA rates for other sentence types", async () => {
+    const { queue } = setup()
+    const result = queue.send("063", ["1"], { expectFollowUpCid: "063" })
+    queue.ingestAck(ack(attachChecksum("PAIR001,063,0")))
+    expect(queue.ingestPair(pair(attachChecksum("PAIR063,0,5")))).toBe(false)
+    queue.ingestPair(pair(attachChecksum("PAIR063,1,3")))
+    await expect(result).resolves.toMatchObject({ followUp: { fields: ["1", "3"] } })
   })
 
   it("collects follow-up arriving before ack", async () => {
@@ -141,6 +151,28 @@ describe("PairQueue", () => {
     h.queue.cancelAll("disconnected")
     await expect(p1).rejects.toMatchObject({ kind: "cancelled" })
     await expect(p2).rejects.toMatchObject({ kind: "cancelled" })
+  })
+
+  it("ignores a late write failure after the next command starts", async () => {
+    const queue = new PairQueue({
+      write: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_, reject) => {
+              setTimeout(() => reject(new Error("late failure")), 150)
+            }),
+        )
+        .mockResolvedValue(undefined),
+    })
+    const first = queue.send("005", [], { ackTimeoutMs: 100 })
+    first.catch(() => {})
+    const second = queue.send("004")
+    second.catch(() => {})
+    await vi.advanceTimersByTimeAsync(150)
+    await expect(first).rejects.toMatchObject({ kind: "timeout" })
+    queue.ingestAck(ack(attachChecksum("PAIR001,004,0")))
+    await expect(second).resolves.toMatchObject({ cid: "004" })
   })
 
   it("ignores foreign acks not matching in-flight CID", async () => {

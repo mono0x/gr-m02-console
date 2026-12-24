@@ -106,6 +106,7 @@ export class PairQueue {
     const entry = this.inFlight
     if (!entry) return false
     if (entry.expectFollowUpCid !== parsed.cid) return false
+    if (entry.cid === "063" && entry.args[0] !== "-1" && entry.args[0] !== parsed.fields[0]) return false
     entry.followUp = { cid: parsed.cid, fields: parsed.fields, raw: parsed.raw }
     this.clearFollowUpTimer(entry)
     if (entry.ack) this.resolveInFlight()
@@ -144,6 +145,7 @@ export class PairQueue {
     try {
       await this.write(next.raw)
     } catch (err) {
+      if (this.inFlight !== next) return
       const message = err instanceof Error ? err.message : String(err)
       this.failInFlight("not-connected", message)
     }

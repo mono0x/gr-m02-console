@@ -51,6 +51,7 @@ function buildPreview(input: string): string | null {
   const body = trimmed.startsWith("$") ? trimmed.slice(1) : trimmed
   const star = body.indexOf("*")
   const cleanBody = star >= 0 ? body.slice(0, star) : body
-  if (cleanBody.length === 0) return null
+  if (/[^\x20-\x7e]/.test(cleanBody)) return null
+  if (!/^PAIR(?!001(?:,|$))(?:\d{3}|[1-9]\d{3,})(?:,[^*$\r\n]*)?$/.test(cleanBody)) return null
   return attachChecksum(cleanBody)
 }

@@ -3,6 +3,8 @@ import type { SerialPortFactory, SerialPortLike } from "@/serial/types"
 export interface MockSerialController {
   port: SerialPortLike
   readonly factory: SerialPortFactory
+  replaceReader(): void
+  end(error?: Error): void
   receive(text: string): Promise<void>
   readonly transmissions: string[]
   closed: boolean
@@ -15,20 +17,30 @@ export function createMockSerial(): MockSerialController {
   const transmissions: string[] = []
   const state = { closed: false, opened: false }
 
-  const readable = new ReadableStream<Uint8Array>({
-    start(controller) {
-      rxController = controller
-    },
-  })
+  const createReadable = () =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        rxController = controller
+      },
+    })
 
-  const writable = new WritableStream<Uint8Array>({
-    write(chunk) {
-      transmissions.push(decoder.decode(chunk))
-    },
-  })
+  const createWritable = () =>
+    new WritableStream<Uint8Array>({
+      write(chunk) {
+        transmissions.push(decoder.decode(chunk))
+      },
+    })
+
+  let readable = createReadable()
+  let writable = createWritable()
 
   const port: SerialPortLike = {
     async open() {
+      if (state.closed) {
+        readable = createReadable()
+        writable = createWritable()
+        state.closed = false
+      }
       state.opened = true
     },
     async close() {
@@ -52,6 +64,14 @@ export function createMockSerial(): MockSerialController {
     factory: {
       isSupported: () => true,
       request: async () => port,
+    },
+    replaceReader() {
+      rxController?.error(new Error("framing"))
+      readable = createReadable()
+    },
+    end(error) {
+      if (error) rxController?.error(error)
+      else rxController?.close()
     },
     async receive(text: string) {
       if (!rxController) return

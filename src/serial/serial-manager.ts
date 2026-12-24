@@ -1,5 +1,6 @@
 import type { ConnectionState, LineDirection, LineEvent, SerialPortFactory, SerialPortLike } from "./types"
 
+const MAX_LINE_LENGTH = 8192
 const LINE_SPLIT = /\r\n|\n|\r/
 
 export type SerialManagerListener = (event: LineEvent) => void
@@ -53,57 +54,52 @@ export class SerialManager {
   }
 
   async connect(baudRate: number): Promise<void> {
-    if (this.currentState === "connecting" || this.currentState === "connected") {
+    if (this.currentState !== "disconnected" && this.currentState !== "error") {
       throw new Error("Already connected or connecting")
     }
+    await this.openPort(baudRate)
+  }
+
+  async setBaudRate(baudRate: number): Promise<void> {
+    if (this.currentState !== "connected" || !this.port || this.currentBaud === baudRate) return
+    const port = this.port
+    await this.disconnect()
+    await this.openPort(baudRate, port)
+  }
+
+  private async openPort(baudRate: number, selected?: SerialPortLike): Promise<void> {
     this.setState("connecting", null)
     try {
-      const port = await this.factory.request()
+      const port = selected ?? (await this.factory.request())
       await port.open({ baudRate })
       this.port = port
       this.currentBaud = baudRate
-      this.startReadLoop()
-      this.attachWriter()
+      if (!port.readable || !port.writable) throw new Error("Serial streams unavailable")
+      this.writer = port.writable.getWriter()
+      this.readAbort = new AbortController()
+      this.readerLoop = this.readPort(port, this.readAbort.signal)
       this.setState("connected", null)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      this.setState("error", message)
       await this.cleanupPort()
+      this.setState("error", message)
       throw err
     }
   }
 
   async disconnect(): Promise<void> {
-    if (this.currentState === "disconnected") return
-    await this.cleanupPort()
-    this.setState("disconnected", null)
+    if (this.currentState !== "connected" && this.currentState !== "error") return
+    await this.finishConnection(null)
   }
 
-  async setBaudRate(baudRate: number): Promise<void> {
-    if (this.currentState !== "connected") {
-      this.currentBaud = baudRate
-      return
-    }
+  private async finishConnection(error: string | null): Promise<void> {
+    this.setState("disconnecting", null)
     await this.cleanupPort()
-    this.setState("connecting", null)
-    try {
-      const port = await this.factory.request()
-      await port.open({ baudRate })
-      this.port = port
-      this.currentBaud = baudRate
-      this.startReadLoop()
-      this.attachWriter()
-      this.setState("connected", null)
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      this.setState("error", message)
-      await this.cleanupPort()
-      throw err
-    }
+    this.setState(error === null ? "disconnected" : "error", error)
   }
 
   async write(line: string): Promise<void> {
-    if (!this.writer) throw new Error("Not connected")
+    if (this.currentState !== "connected" || !this.writer) throw new Error("Not connected")
     const text = line.endsWith("\r\n") ? line : `${line}\r\n`
     await this.writer.write(this.encoder.encode(text))
     this.emitLine({ text: text.replace(/\r?\n$/, ""), ts: Date.now(), dir: "tx" })
@@ -119,62 +115,58 @@ export class SerialManager {
     for (const l of this.lineListeners) l(event)
   }
 
-  private attachWriter(): void {
-    if (!this.port?.writable) return
-    this.writer = this.port.writable.getWriter()
+  private async readPort(port: SerialPortLike, signal: AbortSignal): Promise<void> {
+    while (!signal.aborted && port.readable) {
+      const stream = port.readable
+      try {
+        await this.readStream(stream, signal)
+        break
+      } catch (err) {
+        if (signal.aborted) return
+        if (port.readable && port.readable !== stream) continue
+        void this.finishConnection(err instanceof Error ? err.message : String(err))
+        return
+      }
+    }
+    if (!signal.aborted) void this.finishConnection(null)
   }
 
-  private startReadLoop(): void {
-    const port = this.port
-    if (!port?.readable) return
-    const abort = new AbortController()
-    this.readAbort = abort
-    const reader = port.readable.getReader()
-    abort.signal.addEventListener("abort", () => {
-      reader.cancel().catch(() => {})
-    })
+  private async readStream(stream: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<void> {
+    const reader = stream.getReader()
+    const cancel = () => void reader.cancel().catch(() => {})
+    signal.addEventListener("abort", cancel)
     const decoder = new TextDecoder("utf-8", { fatal: false })
     let buffer = ""
-    this.readerLoop = (async () => {
-      try {
-        while (true) {
-          const { value, done } = await reader.read()
-          if (done) break
-          buffer += decoder.decode(value, { stream: true })
-          const parts = buffer.split(LINE_SPLIT)
-          buffer = parts.pop() ?? ""
-          if (parts.length === 0) continue
-          const ts = Date.now()
-          for (const line of parts) {
-            if (line.length > 0) this.emitLine({ text: line, ts, dir: "rx" })
-          }
+    let dropping = false
+    try {
+      while (!signal.aborted) {
+        const { value, done } = await reader.read()
+        if (done || signal.aborted) break
+        const parts = decoder.decode(value, { stream: true }).split(LINE_SPLIT)
+        const ts = Date.now()
+        for (const [index, part] of parts.entries()) {
+          if (buffer.length + part.length > MAX_LINE_LENGTH) dropping = true
+          if (!dropping) buffer += part
+          if (index === parts.length - 1) break
+          if (!dropping && buffer) this.emitLine({ text: buffer, ts, dir: "rx" })
+          dropping = false
+          buffer = ""
         }
-        const tail = buffer + decoder.decode()
-        if (tail.length > 0) this.emitLine({ text: tail, ts: Date.now(), dir: "rx" })
-      } catch (err) {
-        if (!abort.signal.aborted) {
-          const message = err instanceof Error ? err.message : String(err)
-          this.setState("error", message)
-        }
-      } finally {
-        try {
-          reader.releaseLock()
-        } catch {}
       }
-    })()
+    } finally {
+      signal.removeEventListener("abort", cancel)
+      reader.releaseLock()
+    }
   }
 
   private async cleanupPort(): Promise<void> {
+    this.currentBaud = null
     if (this.readAbort) {
       this.readAbort.abort()
       this.readAbort = null
     }
     if (this.writer) {
-      try {
-        await this.writer.close()
-      } catch {
-        // ignore close errors during teardown
-      }
+      void this.writer.abort().catch(() => {})
       try {
         this.writer.releaseLock()
       } catch {

@@ -1,4 +1,4 @@
-export type ConnectionState = "disconnected" | "connecting" | "connected" | "error"
+export type ConnectionState = "disconnected" | "connecting" | "connected" | "disconnecting" | "error"
 
 export const SUPPORTED_BAUD_RATES = [4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600] as const
 export type BaudRate = (typeof SUPPORTED_BAUD_RATES)[number]

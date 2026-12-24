@@ -13,6 +13,7 @@ import {
 import { pairQueue } from "@/pair/runtime"
 import { serialManager, subscribeSerialLine } from "@/store/connection-store"
 import { useLogStore } from "@/store/log-store"
+import { useSettingsStore } from "@/store/settings-store"
 import { useNmeaStore } from "@/store/nmea-store"
 
 let started = false
@@ -27,8 +28,10 @@ export function startPipeline(): void {
     routeRx(event.text, event.ts)
   })
   serialManager.onState((state) => {
-    if (state === "disconnected" || state === "error") {
+    if (state === "disconnecting" || state === "error") {
       aggregator.reset()
+      useNmeaStore.getState().reset()
+      useSettingsStore.getState().reset()
       pairQueue.cancelAll(`Connection state: ${state}`)
     }
   })

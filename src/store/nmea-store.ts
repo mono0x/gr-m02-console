@@ -18,7 +18,6 @@ export interface FixState {
   pdop: number | null
   vdop: number | null
   satsUsed: number | null
-  systemId: number | null
   modeIndicator: string | null
   status: "A" | "V" | null
 }
@@ -76,7 +75,6 @@ const initialFix: FixState = {
   pdop: null,
   vdop: null,
   satsUsed: null,
-  systemId: null,
   modeIndicator: null,
   status: null,
 }
@@ -102,6 +100,10 @@ function shallowDiff<T extends object>(prev: T, next: T): boolean {
   }
   return false
 }
+
+const satelliteTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const MAX_GSV_INTERVAL_MS = 10_000 * 20
+const SATELLITE_TIMEOUT_MS = MAX_GSV_INTERVAL_MS + 10_000
 
 export const useNmeaStore = create<NmeaStore>()(
   subscribeWithSelector((set) => ({
@@ -207,7 +209,6 @@ export const useNmeaStore = create<NmeaStore>()(
           pdop: data.pdop,
           hdop: data.hdop ?? state.fix.hdop,
           vdop: data.vdop,
-          systemId: data.systemId ?? state.fix.systemId,
         }
         if (!shallowDiff(state.fix, nextFix)) return state
         return { ...state, fix: nextFix }
@@ -264,16 +265,35 @@ export const useNmeaStore = create<NmeaStore>()(
     },
 
     ingestSatellites: (setData) => {
-      set((state) => ({
-        ...state,
-        satellites: {
-          ...state.satellites,
-          [satelliteSetKey(setData.talker, setData.signalId)]: setData,
-        },
-      }))
+      const key = satelliteSetKey(setData.talker, setData.signalId)
+      clearTimeout(satelliteTimers.get(key))
+      satelliteTimers.set(
+        key,
+        setTimeout(() => {
+          satelliteTimers.delete(key)
+          set((state) => {
+            const satellites = { ...state.satellites }
+            delete satellites[key]
+            return { satellites }
+          })
+        }, SATELLITE_TIMEOUT_MS),
+      )
+      set((state) => {
+        const previous = state.satellites[key]
+        if (
+          previous &&
+          previous.satsInView === setData.satsInView &&
+          previous.satellites.length === setData.satellites.length &&
+          setData.satellites.every((sat, i) => !shallowDiff(previous.satellites[i], sat))
+        )
+          return state
+        return { satellites: { ...state.satellites, [key]: setData } }
+      })
     },
 
-    reset: () =>
+    reset: () => {
+      for (const timer of satelliteTimers.values()) clearTimeout(timer)
+      satelliteTimers.clear()
       set({
         position: initialPosition,
         fix: initialFix,
@@ -281,6 +301,7 @@ export const useNmeaStore = create<NmeaStore>()(
         time: initialTime,
         errorStats: initialError,
         satellites: {},
-      }),
+      })
+    },
   })),
 )

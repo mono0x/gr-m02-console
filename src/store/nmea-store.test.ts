@@ -1,12 +1,34 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeGGA, decodeRMC, parseSentence } from "@/nmea/parser"
 import { useNmeaStore } from "./nmea-store"
 
 afterEach(() => {
   useNmeaStore.getState().reset()
+  vi.useRealTimers()
 })
 
 describe("nmeaStore", () => {
+  it("renews unchanged satellites without notifying and expires silent groups", () => {
+    vi.useFakeTimers()
+    const group = {
+      talker: "GP",
+      signalId: "1",
+      satsInView: 1,
+      satellites: [{ prn: "01", elevation: 10, azimuth: 20, snr: 30 }],
+    }
+    const { ingestSatellites } = useNmeaStore.getState()
+    ingestSatellites(group)
+    const state = useNmeaStore.getState()
+    vi.advanceTimersByTime(200_000)
+    ingestSatellites(structuredClone(group))
+    vi.advanceTimersByTime(20_000)
+    expect(useNmeaStore.getState()).toBe(state)
+    ingestSatellites({ ...group, satellites: [{ ...group.satellites[0], snr: 31 }] })
+    expect(useNmeaStore.getState().satellites).not.toBe(state.satellites)
+    vi.advanceTimersByTime(210_000)
+    expect(useNmeaStore.getState().satellites).toEqual({})
+  })
+
   it("ingestGGA updates position and fix", () => {
     const parsed = parseSentence("$GNGGA,000122.000,2446.4134,N,12100.4357,E,2,46,0.41,124.5,M,15.0,M,,*70")
     if (parsed.kind !== "nmea") throw new Error("expected nmea")

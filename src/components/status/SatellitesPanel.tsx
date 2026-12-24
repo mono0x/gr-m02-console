@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { memo, useMemo } from "react"
 import { signalLabel, TALKER_LABEL } from "@/lib/nmea-format"
 import { satelliteSetKey, type SatelliteSet } from "@/nmea/aggregator"
 import type { SatelliteInfo, Talker } from "@/nmea/types"
@@ -30,7 +30,7 @@ export function SatellitesPanel() {
   )
 }
 
-function SatelliteGroup({ set }: { set: SatelliteSet }) {
+const SatelliteGroup = memo(function SatelliteGroup({ set }: { set: SatelliteSet }) {
   const sorted = useMemo(
     () => [...set.satellites].sort((a, b) => Number(a.prn) - Number(b.prn)),
     [set.satellites],
@@ -53,7 +53,7 @@ function SatelliteGroup({ set }: { set: SatelliteSet }) {
       </div>
     </div>
   )
-}
+})
 
 function SnrCell({ sat }: { sat: SatelliteInfo }) {
   const snr = sat.snr

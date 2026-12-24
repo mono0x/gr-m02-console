@@ -81,8 +81,6 @@ export function RawLogView() {
             return (
               <div
                 key={line.seq}
-                data-index={item.index}
-                ref={virtualizer.measureElement}
                 className="absolute left-0 right-0 flex gap-2 whitespace-pre px-3 leading-[22px]"
                 style={{ transform: `translateY(${item.start}px)` }}
               >

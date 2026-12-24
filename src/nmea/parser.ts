@@ -1,4 +1,4 @@
-import { computeChecksum } from "@/lib/checksum"
+import { verifyChecksum } from "@/lib/checksum"
 import { parseDdmm, parseUtcDate, parseUtcTime } from "@/lib/coords"
 import type {
   FixQuality,
@@ -25,13 +25,12 @@ export function parseSentence(rawInput: string): ParsedSentence {
   if (!raw.startsWith("$")) {
     return { kind: "unknown", raw, reason: "no-dollar" }
   }
-  const star = raw.lastIndexOf("*")
-  if (star < 0 || star + 3 > raw.length) {
+  const star = raw.indexOf("*")
+  if (star < 0 || star + 3 !== raw.length) {
     return { kind: "unknown", raw, reason: "no-checksum" }
   }
   const body = raw.slice(1, star)
-  const expected = raw.slice(star + 1, star + 3).toUpperCase()
-  if (computeChecksum(body) !== expected) {
+  if (!verifyChecksum(raw)) {
     return { kind: "unknown", raw, reason: "checksum-mismatch" }
   }
   const fields = body.split(",")
@@ -40,9 +39,9 @@ export function parseSentence(rawInput: string): ParsedSentence {
   if (head === "PAIR001") {
     const cid = fields[1] ?? ""
     const resultStr = fields[2] ?? ""
-    const result = toPairAckCode(Number(resultStr))
-    if (result === null) {
-      return { kind: "unknown", raw, reason: "checksum-mismatch" }
+    const result = toPairAckCode(resultStr)
+    if (fields.length !== 3 || !/^\d{3,}$/.test(cid) || result === null) {
+      return { kind: "unknown", raw, reason: "invalid-ack" }
     }
     return { kind: "pair-ack", cid, result, raw }
   }
@@ -78,7 +77,9 @@ function parseFixType(value: string | undefined): 1 | 2 | 3 | null {
   return null
 }
 
-function toPairAckCode(n: number): PairAckCode | null {
+function toPairAckCode(value: string): PairAckCode | null {
+  if (!/^\d$/.test(value)) return null
+  const n = Number(value)
   if (n === 0 || n === 1 || n === 2 || n === 3 || n === 4 || n === 5) return n
   return null
 }

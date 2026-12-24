@@ -14,7 +14,6 @@ export type NmeaType =
   | (string & {})
 
 export type FixQuality = 0 | 1 | 2 | 4 | 5
-export type FixMode = "1" | "2" | "3"
 
 export interface GgaData {
   utc: string | null
@@ -124,7 +123,7 @@ export interface ParsedPairAck {
 export interface ParsedUnknown {
   kind: "unknown"
   raw: string
-  reason: "no-dollar" | "no-checksum" | "checksum-mismatch" | "empty"
+  reason: "no-dollar" | "no-checksum" | "checksum-mismatch" | "empty" | "invalid-ack"
 }
 
 export type ParsedSentence = ParsedNmea | ParsedPair | ParsedPairAck | ParsedUnknown

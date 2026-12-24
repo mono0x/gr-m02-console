@@ -1,3 +1,4 @@
+import { attachChecksum } from "@/lib/checksum"
 import { describe, expect, it } from "vitest"
 import { decodeGGA, decodeGLL, decodeGSA, decodeGSV, decodeRMC, decodeVTG, parseSentence } from "./parser"
 
@@ -17,6 +18,17 @@ describe("parseSentence", () => {
     if (result.kind !== "pair-ack") return
     expect(result.cid).toBe("005")
     expect(result.result).toBe(0)
+  })
+
+  it.each(["005", "005,", "005, ", "005,6", "005,0,1", ",0"])(
+    "rejects malformed PAIR001 fields %s",
+    (fields) => {
+      expect(parseSentence(attachChecksum("PAIR001," + fields)).kind).toBe("unknown")
+    },
+  )
+
+  it("rejects trailing data after the checksum", () => {
+    expect(parseSentence(attachChecksum("PAIR001,005,0") + "x").kind).toBe("unknown")
   })
 
   it("parses a PAIR follow-up", () => {

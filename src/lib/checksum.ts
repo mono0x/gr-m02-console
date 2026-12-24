@@ -8,8 +8,8 @@ export function computeChecksum(body: string): string {
 
 export function verifyChecksum(line: string): boolean {
   if (!line.startsWith("$")) return false
-  const star = line.lastIndexOf("*")
-  if (star < 0 || star + 3 > line.length) return false
+  const star = line.indexOf("*")
+  if (star < 0 || star + 3 !== line.length) return false
   const body = line.slice(1, star)
   const expected = line.slice(star + 1, star + 3).toUpperCase()
   return computeChecksum(body) === expected

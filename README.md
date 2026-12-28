@@ -18,7 +18,7 @@
 - GR-M02U と、対応する USB シリアルドライバ
 - mise（開発ツールのバージョン管理）
 
-リポジトリのルートで実行する。Node などのバージョンは [mise.toml](mise.toml)、pnpm は [package.json](package.json) の `packageManager` に従う。
+リポジトリのルートで実行する。Node や pnpm などのバージョンは [mise.toml](mise.toml) に従う。
 
 ```sh
 mise install

@@ -14,18 +14,18 @@
 
 設定値や規約は、次のファイルを正とする。
 
-| 確認する内容                            | ファイル                                        |
-| --------------------------------------- | ----------------------------------------------- |
-| 開発ツールのバージョン                  | `mise.toml`、`package.json` の `packageManager` |
-| スクリプト・依存関係                    | `package.json`                                  |
-| TypeScript の strictness・`@/*` alias   | `tsconfig.app.json`                             |
-| ツール側の path alias                   | `vite.config.ts`、`vitest.config.ts`            |
-| pnpm の依存関係ポリシー                 | `pnpm-workspace.yaml`、`.npmrc`                 |
-| shadcn/ui のスタイル・`cn` の import 先 | `components.json`                               |
-| lint・format の設定                     | `.oxlintrc.json`、`.oxfmtrc.json`               |
-| `hk` の検証・自動修正項目               | `hk.pkl`                                        |
-| E2E の webServer・base URL              | `playwright.config.ts`                          |
-| CI の検証順序                           | `.github/workflows/ci.yml`                      |
+| 確認する内容                            | ファイル                             |
+| --------------------------------------- | ------------------------------------ |
+| 開発ツールのバージョン                  | `mise.toml`                          |
+| スクリプト・依存関係                    | `package.json`                       |
+| TypeScript の strictness・`@/*` alias   | `tsconfig.app.json`                  |
+| ツール側の path alias                   | `vite.config.ts`、`vitest.config.ts` |
+| pnpm の依存関係ポリシー                 | `pnpm-workspace.yaml`、`.npmrc`      |
+| shadcn/ui のスタイル・`cn` の import 先 | `components.json`                    |
+| lint・format の設定                     | `.oxlintrc.json`、`.oxfmtrc.json`    |
+| `hk` の検証・自動修正項目               | `hk.pkl`                             |
+| E2E の webServer・base URL              | `playwright.config.ts`               |
+| CI の検証順序                           | `.github/workflows/ci.yml`           |
 
 エディタでの保存時の format 設定は `.vscode/settings.json` を参照する。
 

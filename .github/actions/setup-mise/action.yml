@@ -3,6 +3,6 @@ description: Setup mise with version pinning
 runs:
   using: composite
   steps:
-    - uses: jdx/mise-action@v5.2.0
+    - uses: jdx/mise-action@v5.6.2
       with:
-        version: 2026.10.17
+        version: 2026.12.10
